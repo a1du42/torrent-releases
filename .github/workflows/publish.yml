@@ -1,0 +1,35 @@
+name: Publish Windows release
+on:
+  push:
+    branches: ['incoming-*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: publish-windows
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish verified files
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^incoming-([0-9]+)-[0-9]+$ ]]
+          id="${BASH_REMATCH[1]}"
+          test -f torrent.exe && test ! -L torrent.exe
+          test "$(sha256sum torrent.exe)" = "$(cat SHA256SUMS)"
+          latest=$(gh api "repos/$GH_REPO/releases" --jq '[.[] | select(.draft == false and .prerelease == false) | .tag_name | select(test("^build-[0-9]+$")) | ltrimstr("build-") | tonumber] | max // 0')
+          if (( id <= latest )); then exit 0; fi
+          gh release create "build-$id" torrent.exe SHA256SUMS \
+            --target main --latest --title "Torrent Windows x64 #$id" \
+            --notes "Windows 10/11 x64"
+      - name: Remove temporary branch
+        if: always()
+        run: gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$GITHUB_REF_NAME"
